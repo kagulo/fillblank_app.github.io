@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>穴埋め問題アプリ</title>
+
+<style>
+body {
+    font-family: sans-serif;
+    max-width: 900px;
+    margin: 30px auto 140px auto;
+    padding: 20px;
+    line-height: 2;
+}
+
+h1 {
+    text-align: center;
+}
+
+textarea {
+    width: 100%;
+    height: 150px;
+    font-size: 16px;
+    line-height: 1.8;
+}
+
+input[type="text"] {
+    font-size: 16px;
+    padding: 8px;
+    width: 260px;
+    max-width: 90%;
+}
+
+button,
+.fileButton {
+    display: inline-block;
+    padding: 10px 20px;
+    margin: 10px 5px 10px 0;
+    font-size: 16px;
+    border: 1px solid #888;
+    background-color: #f5f5f5;
+    color: black;
+    cursor: pointer;
+}
+
+button:hover,
+.fileButton:hover {
+    background-color: #e8e8e8;
+}
+
+/* 穴埋め問題欄 */
+#workArea {
+    border: 1px solid #ccc;
+    padding: 15px;
+    min-height: 160px;
+    height: 60vh;
+    max-height: 600px;
+    margin-top: 10px;
+    white-space: pre-wrap;
+    font-size: 20px;
+    line-height: 2;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.blank {
+    cursor: pointer;
+    font-weight: bold;
+    border-bottom: 2px solid transparent;
+    user-select: text;
+}
+
+.blank.hidden {
+    color: transparent;
+    border-bottom: 2px solid black;
+}
+
+.blank.shown {
+    color: red;
+    border-bottom: 2px solid transparent;
+}
+
+#fileInput {
+    display: none;
+}
+
+#saveStatus {
+    font-size: 14px;
+    color: #333;
+    margin-top: 5px;
+}
+
+/* 保存済み問題一覧は目立たない表示にする */
+.savedPanel {
+    margin-top: 30px;
+    border: 1px solid #ddd;
+    background-color: #fafafa;
+    padding: 8px 12px;
+    font-size: 14px;
+    color: #444;
+}
+
+.savedPanel summary {
+    cursor: pointer;
+    font-weight: normal;
+    color: #555;
+}
+
+.savedPanel p {
+    margin: 8px 0;
+    line-height: 1.6;
+}
+
+#savedFileList {
+    border: 1px solid #ddd;
+    min-height: 60px;
+    max-height: 200px;
+    overflow-y: auto;
+    padding: 8px;
+    margin-top: 8px;
+    background-color: white;
+}
+
+.fileItem {
+    padding: 6px 8px;
+    border-bottom: 1px solid #eee;
+    cursor: pointer;
+    user-select: none;
+}
+
+.fileItem:hover {
+    background-color: #f0f0f0;
+}
+
+.fileItem:last-child {
+    border-bottom: none;
+}
+
+.fileItem small {
+    color: #777;
+    margin-left: 8px;
+}
+
+.fixedToolbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: white;
+    border-top: 1px solid #ccc;
+    padding: 10px;
+    text-align: center;
+    z-index: 9999;
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.fixedToolbar button {
+    margin: 4px;
+}
+
+.mainButton {
+    font-weight: bold;
+    min-width: 130px;
+}
+
+.toolbarName {
+    display: inline-block;
+    margin: 4px 8px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>穴埋め問題アプリ</h1>
+
+<h2>① 文章入力</h2>
+
+<p>
+文章を入力して「文章を読み込む」を押してください。
+その後、穴埋めにしたい部分をドラッグで選択します。
+</p>
+
+<textarea id="textInput">
+日本の首都は東京である。
+日本で最も高い山は富士山である。
+水の化学式はH2Oである。
+</textarea>
+
+<br>
+
+<button onclick="loadText()">文章を読み込む</button>
+<button onclick="chooseSaveFolder()">保存先フォルダを選択</button>
+
+<label for="fileInput" class="fileButton">手動でJSONを読み込む</label>
+<input type="file" id="fileInput" accept=".json" onchange="loadProblemFile(event)">
+
+<div id="saveStatus">
+保存先フォルダ：未選択
+</div>
+
+<h2>② 穴埋め問題</h2>
+
+<p>
+ドラッグで選択すると穴埋めになります。<br>
+穴埋め部分をクリックすると、穴埋め状態と元文表示を切り替えます。<br>
+穴埋め部分をもう一度ドラッグ選択すると、穴埋め指定を解除します。
+</p>
+
+<div id="workArea"></div>
+
+<details class="savedPanel">
+    <summary>保存済み問題一覧を開く</summary>
+
+    <p>
+        <code>saved_problems</code> フォルダ直下のJSONファイルを表示します。
+        ファイル名をダブルクリックすると読み込みます。
+    </p>
+
+    <button onclick="refreshSavedFileList()">保存済み問題一覧を更新</button>
+
+    <div id="savedFileList">
+        保存先フォルダを選択すると、ここに保存済み問題が表示されます。
+    </div>
+</details>
+
+<div class="fixedToolbar">
+    <span class="toolbarName">
+        問題名：
+        <input type="text" id="problemNameInputToolbar" value="サンプル問題">
+    </span>
+
+    <button class="mainButton" onclick="hideAll()">すべて穴埋め</button>
+    <button class="mainButton" onclick="showAll()">すべて表示</button>
+    <button class="mainButton" onclick="saveProblem()">問題を保存</button>
+    <button onclick="refreshSavedFileList()">一覧更新</button>
+    <button onclick="chooseSaveFolder()">保存先変更</button>
+</div>
+
+<script>
+const workArea = document.getElementById("workArea");
+
+const SAVE_FOLDER_NAME = "saved_problems";
+
+let isMouseDown = false;
+let didDrag = false;
+let startX = 0;
+let startY = 0;
+let suppressNextClick = false;
+
+let rootDirectoryHandle = null;
+let savedProblemDirectoryHandle = null;
+
+const DB_NAME = "fillblank_app_db";
+const STORE_NAME = "settings";
+const DIRECTORY_KEY = "rootDirectoryHandle";
+
+const problemNameInputToolbar =
+    document.getElementById("problemNameInputToolbar");
+
+function loadText() {
+    const text = document.getElementById("textInput").value;
+    workArea.textContent = text;
+}
+
+function createBlankSpan(answer, mode) {
+    const span = document.createElement("span");
+
+    span.classList.add("blank");
+
+    if (mode === "shown") {
+        span.classList.add("shown");
+        span.dataset.mode = "shown";
+    } else {
+        span.classList.add("hidden");
+        span.dataset.mode = "hidden";
+    }
+
+    span.dataset.answer = answer;
+    span.textContent = answer;
+
+    return span;
+}
+
+function makeBlankFromSelection() {
+    const selection = window.getSelection();
+
+    if (!selection.rangeCount) {
+        return;
+    }
+
+    const selectedText = selection.toString();
+
+    if (selectedText.trim() === "") {
+        return;
+    }
+
+    const range = selection.getRangeAt(0);
+
+    if (!workArea.contains(range.commonAncestorContainer)) {
+        return;
+    }
+
+    const selectedBlanks = findSelectedBlanks(range);
+
+    if (selectedBlanks.length > 0) {
+        selectedBlanks.forEach(function(blank) {
+            removeBlank(blank);
+        });
+
+        selection.removeAllRanges();
+        return;
+    }
+
+    const span = createBlankSpan(selectedText, "hidden");
+
+    range.deleteContents();
+    range.insertNode(span);
+
+    selection.removeAllRanges();
+}
+
+function findSelectedBlanks(range) {
+    const blanks = workArea.querySelectorAll(".blank");
+    const selectedBlanks = [];
+
+    blanks.forEach(function(blank) {
+        if (range.intersectsNode(blank)) {
+            selectedBlanks.push(blank);
+        }
+    });
+
+    return selectedBlanks;
+}
+
+function removeBlank(blank) {
+    const answer = blank.dataset.answer;
+    const textNode = document.createTextNode(answer);
+
+    blank.replaceWith(textNode);
+}
+
+function toggleBlank(blank) {
+    if (blank.dataset.mode === "hidden") {
+        blank.dataset.mode = "shown";
+        blank.classList.remove("hidden");
+        blank.classList.add("shown");
+    } else {
+        blank.dataset.mode = "hidden";
+        blank.classList.remove("shown");
+        blank.classList.add("hidden");
+    }
+}
+
+function hideAll() {
+    const blanks = workArea.querySelectorAll(".blank");
+
+    blanks.forEach(function(blank) {
+        blank.dataset.mode = "hidden";
+        blank.classList.remove("shown");
+        blank.classList.add("hidden");
+    });
+}
+
+function showAll() {
+    const blanks = workArea.querySelectorAll(".blank");
+
+    blanks.forEach(function(blank) {
+        blank.dataset.mode = "shown";
+        blank.classList.remove("hidden");
+        blank.classList.add("shown");
+    });
+}
+
+function collectProblemData() {
+    const segments = [];
+
+    workArea.childNodes.forEach(function(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            segments.push({
+                type: "text",
+                text: node.nodeValue
+            });
+        }
+
+        else if (
+            node.nodeType === Node.ELEMENT_NODE &&
+            node.classList.contains("blank")
+        ) {
+            segments.push({
+                type: "blank",
+                text: node.dataset.answer,
+                mode: node.dataset.mode
+            });
+        }
+
+        else if (node.nodeType === Node.ELEMENT_NODE) {
+            segments.push({
+                type: "text",
+                text: node.textContent
+            });
+        }
+    });
+
+    return {
+        appName: "fillblank_app",
+        version: 5,
+        savedAt: new Date().toISOString(),
+        title: getProblemNameWithoutExtension(),
+        segments: segments
+    };
+}
+
+function getProblemNameWithoutExtension() {
+    let name = problemNameInputToolbar.value.trim();
+
+    if (name === "") {
+        name = makeDefaultProblemName();
+    }
+
+    if (name.toLowerCase().endsWith(".json")) {
+        name = name.slice(0, -5);
+    }
+
+    return sanitizeFileName(name);
+}
+
+function sanitizeFileName(name) {
+    let safeName = name.replace(/[\\\/:\*\?"<>\|]/g, "_");
+
+    safeName = safeName.trim();
+
+    if (safeName === "") {
+        safeName = makeDefaultProblemName();
+    }
+
+    return safeName;
+}
+
+function makeDefaultProblemName() {
+    const now = new Date();
+
+    return (
+        "穴埋め問題_" +
+        now.getFullYear() +
+        String(now.getMonth() + 1).padStart(2, "0") +
+        String(now.getDate()).padStart(2, "0") +
+        "_" +
+        String(now.getHours()).padStart(2, "0") +
+        String(now.getMinutes()).padStart(2, "0") +
+        String(now.getSeconds()).padStart(2, "0")
+    );
+}
+
+function makeFileName() {
+    return getProblemNameWithoutExtension() + ".json";
+}
+
+async function saveProblem() {
+    const data = collectProblemData();
+
+    if (data.segments.length === 0) {
+        alert("保存する問題がありません。");
+        return;
+    }
+
+    const jsonText = JSON.stringify(data, null, 2);
+    const fileName = makeFileName();
+
+    problemNameInputToolbar.value = getProblemNameWithoutExtension();
+
+    if (window.showDirectoryPicker) {
+        try {
+            const saveDir = await getSaveDirectoryHandle();
+
+            if (!saveDir) {
+                alert("保存先フォルダが選択されていません。");
+                return;
+            }
+
+            const exists = await fileExists(saveDir, fileName);
+
+            if (exists) {
+                const overwrite = confirm(
+                    fileName + " はすでに存在します。上書きしますか？"
+                );
+
+                if (!overwrite) {
+                    return;
+                }
+            }
+
+            const fileHandle = await saveDir.getFileHandle(fileName, {
+                create: true
+            });
+
+            const writable = await fileHandle.createWritable();
+
+            await writable.write(jsonText);
+            await writable.close();
+
+            alert("保存しました：saved_problems/" + fileName);
+
+            await refreshSavedFileList();
+
+            return;
+
+        } catch (error) {
+            alert("保存に失敗しました。保存先フォルダを選び直してください。");
+            return;
+        }
+    }
+
+    downloadJsonFallback(jsonText, fileName);
+}
+
+async function fileExists(directoryHandle, fileName) {
+    try {
+        await directoryHandle.getFileHandle(fileName, {
+            create: false
+        });
+
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+function downloadJsonFallback(jsonText, fileName) {
+    const blob = new Blob([jsonText], {
+        type: "application/json"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+
+    a.href = url;
+    a.download = fileName;
+
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    URL.revokeObjectURL(url);
+}
+
+async function chooseSaveFolder() {
+    if (!window.showDirectoryPicker) {
+        alert("このブラウザではフォルダ保存機能が使えません。Chrome または Edge で開いてください。");
+        return;
+    }
+
+    try {
+        rootDirectoryHandle = await window.showDirectoryPicker();
+
+        const hasPermission = await verifyPermission(rootDirectoryHandle, true);
+
+        if (!hasPermission) {
+            alert("フォルダへの書き込みが許可されませんでした。");
+            return;
+        }
+
+        savedProblemDirectoryHandle =
+            await rootDirectoryHandle.getDirectoryHandle(SAVE_FOLDER_NAME, {
+                create: true
+            });
+
+        await saveDirectoryHandleToIndexedDB(rootDirectoryHandle);
+
+        updateSaveStatus(
+            "保存先フォルダ：選択済み / " + SAVE_FOLDER_NAME
+        );
+
+        await refreshSavedFileList();
+
+        alert("保存先を設定しました。選択したフォルダ内の saved_problems に保存されます。");
+
+    } catch (error) {
+        alert("保存先フォルダの選択を中止しました。");
+    }
+}
+
+async function getSaveDirectoryHandle() {
+    if (savedProblemDirectoryHandle) {
+        return savedProblemDirectoryHandle;
+    }
+
+    if (!rootDirectoryHandle) {
+        rootDirectoryHandle = await loadDirectoryHandleFromIndexedDB();
+    }
+
+    if (rootDirectoryHandle) {
+        const hasPermission = await verifyPermission(rootDirectoryHandle, true);
+
+        if (hasPermission) {
+            savedProblemDirectoryHandle =
+                await rootDirectoryHandle.getDirectoryHandle(SAVE_FOLDER_NAME, {
+                    create: true
+                });
+
+            updateSaveStatus(
+                "保存先フォルダ：選択済み / " + SAVE_FOLDER_NAME
+            );
+
+            return savedProblemDirectoryHandle;
+        }
+    }
+
+    await chooseSaveFolder();
+
+    return savedProblemDirectoryHandle;
+}
+
+async function verifyPermission(directoryHandle, readWrite) {
+    const options = {};
+
+    if (readWrite) {
+        options.mode = "readwrite";
+    } else {
+        options.mode = "read";
+    }
+
+    if ((await directoryHandle.queryPermission(options)) === "granted") {
+        return true;
+    }
+
+    if ((await directoryHandle.requestPermission(options)) === "granted") {
+        return true;
+    }
+
+    return false;
+}
+
+function updateSaveStatus(text) {
+    document.getElementById("saveStatus").textContent = text;
+}
+
+async function refreshSavedFileList() {
+    const listArea = document.getElementById("savedFileList");
+
+    if (!window.showDirectoryPicker) {
+        listArea.textContent =
+            "このブラウザではフォルダ内一覧表示が使えません。Chrome または Edge で開いてください。";
+        return;
+    }
+
+    try {
+        const saveDir = await getSaveDirectoryHandle();
+
+        if (!saveDir) {
+            listArea.textContent = "保存先フォルダが選択されていません。";
+            return;
+        }
+
+        const files = [];
+
+        for await (const entry of saveDir.values()) {
+            if (
+                entry.kind === "file" &&
+                entry.name.toLowerCase().endsWith(".json")
+            ) {
+                files.push(entry);
+            }
+        }
+
+        files.sort(function(a, b) {
+            return a.name.localeCompare(b.name, "ja");
+        });
+
+        listArea.innerHTML = "";
+
+        if (files.length === 0) {
+            listArea.textContent =
+                "saved_problems フォルダ内に JSON ファイルがありません。";
+            return;
+        }
+
+        files.forEach(function(fileHandle) {
+            const item = document.createElement("div");
+
+            item.className = "fileItem";
+            item.textContent = fileHandle.name;
+
+            const note = document.createElement("small");
+            note.textContent = "ダブルクリックで読み込み";
+
+            item.appendChild(note);
+
+            item.ondblclick = function() {
+                loadProblemFromFileHandle(fileHandle);
+            };
+
+            listArea.appendChild(item);
+        });
+
+    } catch (error) {
+        listArea.textContent =
+            "保存済み問題一覧を取得できませんでした。保存先フォルダを選び直してください。";
+    }
+}
+
+async function loadProblemFromFileHandle(fileHandle) {
+    try {
+        const file = await fileHandle.getFile();
+        const text = await file.text();
+        const data = JSON.parse(text);
+
+        if (!data.segments || !Array.isArray(data.segments)) {
+            alert("このファイルは穴埋め問題データではありません。");
+            return;
+        }
+
+        restoreProblemData(data);
+
+        const nameWithoutExtension = file.name.replace(/\.json$/i, "");
+        problemNameInputToolbar.value = nameWithoutExtension;
+
+        alert("読み込みました：" + file.name);
+
+    } catch (error) {
+        alert("ファイルの読み込みに失敗しました。");
+    }
+}
+
+function loadProblemFile(event) {
+    const file = event.target.files[0];
+
+    if (!file) {
+        return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+        try {
+            const data = JSON.parse(e.target.result);
+
+            if (!data.segments || !Array.isArray(data.segments)) {
+                alert("このファイルは穴埋め問題データではありません。");
+                return;
+            }
+
+            restoreProblemData(data);
+
+            const nameWithoutExtension = file.name.replace(/\.json$/i, "");
+            problemNameInputToolbar.value = nameWithoutExtension;
+
+        } catch (error) {
+            alert("ファイルの読み込みに失敗しました。");
+        }
+    };
+
+    reader.readAsText(file);
+
+    event.target.value = "";
+}
+
+function restoreProblemData(data) {
+    workArea.innerHTML = "";
+
+    let plainText = "";
+
+    data.segments.forEach(function(segment) {
+        if (segment.type === "text") {
+            const textNode = document.createTextNode(segment.text);
+            workArea.appendChild(textNode);
+            plainText += segment.text;
+        }
+
+        else if (segment.type === "blank") {
+            const span = createBlankSpan(
+                segment.text,
+                segment.mode
+            );
+
+            workArea.appendChild(span);
+            plainText += segment.text;
+        }
+    });
+
+    document.getElementById("textInput").value = plainText;
+}
+
+function openIndexedDB() {
+    return new Promise(function(resolve, reject) {
+        const request = indexedDB.open(DB_NAME, 1);
+
+        request.onupgradeneeded = function(event) {
+            const db = event.target.result;
+
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME);
+            }
+        };
+
+        request.onsuccess = function(event) {
+            resolve(event.target.result);
+        };
+
+        request.onerror = function() {
+            reject(request.error);
+        };
+    });
+}
+
+async function saveDirectoryHandleToIndexedDB(handle) {
+    const db = await openIndexedDB();
+
+    return new Promise(function(resolve, reject) {
+        const transaction = db.transaction(STORE_NAME, "readwrite");
+        const store = transaction.objectStore(STORE_NAME);
+
+        store.put(handle, DIRECTORY_KEY);
+
+        transaction.oncomplete = function() {
+            resolve();
+        };
+
+        transaction.onerror = function() {
+            reject(transaction.error);
+        };
+    });
+}
+
+async function loadDirectoryHandleFromIndexedDB() {
+    try {
+        const db = await openIndexedDB();
+
+        return await new Promise(function(resolve, reject) {
+            const transaction = db.transaction(STORE_NAME, "readonly");
+            const store = transaction.objectStore(STORE_NAME);
+            const request = store.get(DIRECTORY_KEY);
+
+            request.onsuccess = function() {
+                resolve(request.result || null);
+            };
+
+            request.onerror = function() {
+                reject(request.error);
+            };
+        });
+    } catch (error) {
+        return null;
+    }
+}
+
+workArea.addEventListener("mousedown", function(event) {
+    isMouseDown = true;
+    didDrag = false;
+    startX = event.clientX;
+    startY = event.clientY;
+});
+
+workArea.addEventListener("mousemove", function(event) {
+    if (!isMouseDown) {
+        return;
+    }
+
+    const moveX = Math.abs(event.clientX - startX);
+    const moveY = Math.abs(event.clientY - startY);
+
+    if (moveX > 3 || moveY > 3) {
+        didDrag = true;
+    }
+});
+
+workArea.addEventListener("mouseup", function() {
+    isMouseDown = false;
+
+    const selection = window.getSelection();
+
+    if (!selection.rangeCount) {
+        return;
+    }
+
+    const selectedText = selection.toString();
+
+    if (selectedText.trim() === "") {
+        return;
+    }
+
+    if (!didDrag) {
+        selection.removeAllRanges();
+        return;
+    }
+
+    makeBlankFromSelection();
+
+    suppressNextClick = true;
+
+    setTimeout(function() {
+        suppressNextClick = false;
+    }, 0);
+});
+
+workArea.addEventListener("click", function(event) {
+    if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+    }
+
+    const blank = event.target.closest(".blank");
+
+    if (!blank) {
+        return;
+    }
+
+    if (!workArea.contains(blank)) {
+        return;
+    }
+
+    toggleBlank(blank);
+});
+
+workArea.addEventListener("touchend", function() {
+    setTimeout(function() {
+        const selection = window.getSelection();
+
+        if (!selection.rangeCount) {
+            return;
+        }
+
+        const selectedText = selection.toString();
+
+        if (selectedText.trim() === "") {
+            return;
+        }
+
+        makeBlankFromSelection();
+
+        suppressNextClick = true;
+
+        setTimeout(function() {
+            suppressNextClick = false;
+        }, 0);
+    }, 150);
+});
+
+async function initializeApp() {
+    loadText();
+
+    if (window.showDirectoryPicker) {
+        rootDirectoryHandle = await loadDirectoryHandleFromIndexedDB();
+
+        if (rootDirectoryHandle) {
+            const hasPermission = await verifyPermission(rootDirectoryHandle, true);
+
+            if (hasPermission) {
+                savedProblemDirectoryHandle =
+                    await rootDirectoryHandle.getDirectoryHandle(SAVE_FOLDER_NAME, {
+                        create: true
+                    });
+
+                updateSaveStatus(
+                    "保存先フォルダ：選択済み / " + SAVE_FOLDER_NAME
+                );
+
+                await refreshSavedFileList();
+            }
+        }
+    }
+}
+
+initializeApp();
+</script>
+
+</body>
+</html>
